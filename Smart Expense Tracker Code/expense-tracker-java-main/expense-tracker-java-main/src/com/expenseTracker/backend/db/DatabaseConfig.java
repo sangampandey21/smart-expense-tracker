@@ -19,13 +19,18 @@ public class DatabaseConfig {
                 System.out.println("Sorry, unable to find config.properties");
             } else {
                 prop.load(input);
-                DB_URL = prop.getProperty("db.url");
-                DB_USERNAME = prop.getProperty("db.username");
-                DB_PASSWORD = prop.getProperty("db.password");
+                DB_URL = setting("EXPENSE_DB_URL", prop.getProperty("db.url"));
+                DB_USERNAME = setting("EXPENSE_DB_USER", prop.getProperty("db.username"));
+                DB_PASSWORD = setting("EXPENSE_DB_PASSWORD", prop.getProperty("db.password"));
             }
         } catch (Exception ex) {
             ex.printStackTrace();
         }
+    }
+
+    private static String setting(String key, String fallback) {
+        String value = System.getenv(key);
+        return value != null ? value : fallback;
     }
 
     public static String getDbUrl() {
