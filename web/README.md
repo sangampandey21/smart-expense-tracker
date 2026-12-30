@@ -1,4 +1,4 @@
-# Smart Expense Tracker — SmartSpend Web Edition (v3)
+# Smart Expense Tracker — SmartSpend Web Edition (v4)
 
 A responsive, local-first companion to the original Java Swing + MySQL project, with an optional local SQLite account server. The desktop version and its database schema are unchanged. Browser and account workspaces can import desktop transaction CSV exports.
 
@@ -19,7 +19,18 @@ Paste receipt text in the **Read receipt** dialog, or install the optional **Tes
 
 ### Static demo
 
-To run without Node or account mode, host the following files together: `index.html`, `styles.css`, `core.js`, `smart.js`, `app.js`, `account.js`. The static build supports browser-local data, receipt text parsing, classifier, exports and all dashboard views. It does **not** support server accounts or photo OCR.
+To run without Node or account mode, host the following files together: `index.html`, `styles.css`, `core.js`, `smart.js`, `intelligence.js`, `app.js`, `account.js`. The static build supports browser-local data, receipt text parsing, classifier, exports and all dashboard views. It does **not** support server accounts or photo OCR.
+
+## Smart AI assistant (v4)
+
+Open **Smart AI** in the sidebar. Ask questions such as “How much did I spend on food last month?”, “Predict next month expenses”, “Am I within budget?”, “Any unusual expenses?”, “Where can I save money?” or “What bills are due?”
+
+- **Natural-language intent detection:** explicit rules plus a small TF-IDF / cosine-similarity text classifier trained on example questions; unknown intents return supported capabilities rather than inventing facts. The answer generator reads the active workspace, uses exact integer-paise totals, and does not execute transactions.
+- **Next-month spending prediction:** recency-weighted average of up to six completed months that contain expense records, at least three needed. Missing months are excluded; observed min/max is a historical range, not a confidence interval. Future-dated records and incomplete current months are excluded from the historical model.
+- **Budget risk forecasting:** blends historical category totals with current-month spending pace after seven days, when at least two observed prior category months exist. Flags actual limit/near-limit and predicted breach conditions.
+- **Unusual spending:** category-specific median and median absolute deviation (MAD), with minimum four historical category transactions and conservative thresholds; exact normalized same-day duplicate candidates. Flags are review suggestions, not evidence of fraud.
+- **Savings and bills:** a hypothetical 10% reduction in one recorded discretionary category, remaining goal contributions, and upcoming recurring expenses.
+- Everything runs in the browser, even in the hosted demo. Data is not sent to an LLM, no external API key is needed, and chat is ephemeral and cleared on workspace changes. This is an explainable, limited-scope assistant, not ChatGPT or generative AI; models are not validated for real-world forecasting accuracy.
 
 ## Features
 
@@ -50,6 +61,7 @@ The editions don't automatically synchronize. CSV exports are spreadsheet-friend
 | `index.html`, `styles.css` | Responsive layout, accessibility-conscious forms, print styling |
 | `core.js` | Pure money, date, CSV, budget, goal and calculation functions |
 | `smart.js` | Local category classifier and receipt-text parser |
+| `intelligence.js` | Local intent classification, weighted forecasting, robust anomaly detection, personalized answer generation |
 | `app.js` | Dashboard rendering, local persistence and optional account persistence adapter |
 | `account.js` | Account sign-in, revision-aware API client, receipt UI |
 | `serve.cjs` | Loopback HTTP API and static server |
@@ -73,9 +85,9 @@ The editions don't automatically synchronize. CSV exports are spreadsheet-friend
 npm test
 ```
 
-22 automated tests cover exact money math, month boundaries, budget calculations, filters, CSV parsing/validation, recurring date logic, backups, local classifier, receipt parser, image validation, and simulated UI events; real HTTP tests verify registration, passwords, account isolation, SQLite persistence after a server restart, session expiry by logout, stale revisions and origin checks. A synthetic printed receipt was also processed through the actual OCR endpoint during development.
+32 automated tests cover exact money math, month boundaries, budget calculations, filters, CSV parsing/validation, recurring date logic, backups, local classifier, receipt parser, image validation, prediction, anomaly detection, budget risk, intent routing, grounded answers, and simulated UI events; real HTTP tests verify registration, passwords, account isolation, SQLite persistence after a server restart, session expiry by logout, stale revisions and origin checks. A synthetic printed receipt was also processed through the actual OCR endpoint during development.
 
-The UI tests use a simulated DOM event harness rather than a real browser. Real-browser desktop/mobile visual review and externally hosted account deployment are not completed.
+The UI tests use a simulated DOM event harness rather than a real browser. The assistant is also checked in the hosted preview on a desktop browser. Full mobile device review and externally hosted account deployment remain outside this iteration.
 
 ## Data and security scope
 
