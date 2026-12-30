@@ -1,10 +1,10 @@
 # Smart Expense Tracker
 
-## New: Smart Expense Tracker Web Edition (v2)
+## New: SmartSpend Web Edition (v3)
 
-A responsive, local-first dashboard companion with transaction search and editing, monthly budgets, savings goals, recurring payment schedules, spending charts, rule-based insights, CSV import/export and JSON backups. The Java/MySQL desktop version below remains unchanged.
+A responsive, local-first and SQLite-backed web companion with account registration and login, per-account database records, optional local receipt OCR, learned category suggestions, monthly reports, transaction search/editing, category budgets, savings goals, recurring schedules, charts, CSV import/export and JSON backups. The original Java/MySQL desktop version below remains unchanged.
 
-Run the browser edition locally with Node.js 20 or newer: `cd web` then `npm start` and open `http://127.0.0.1:8000`. See the [Web Edition documentation](web/README.md) for all features, testing and privacy limitations.
+Run the web edition locally with Node.js 24 or newer: `cd web`, then `npm start`, and open `http://127.0.0.1:8000`. See [Web Edition documentation](web/README.md) for features, setup, testing and local-only privacy/security scope.
 
 ---
 
