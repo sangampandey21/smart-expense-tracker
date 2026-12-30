@@ -1,0 +1,11 @@
+{
+  "name": "smart-expense-tracker-web",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Local-first web edition of Smart Expense Tracker",
+  "scripts": {
+    "start": "node serve.cjs",
+    "test": "node --test tests/*.test.js"
+  },
+  "engines": { "node": ">=20" }
+}
