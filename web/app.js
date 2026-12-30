@@ -1,18 +1,19 @@
 /* Local-first dashboard with optional same-computer SQLite account workspaces. */
 (() => {
   'use strict';
-  const C=window.ExpenseCore;
+  const C=window.ExpenseCore, AI=window.SpendAI;
   const KEY='smart-spend-web-v2';
   const $=s=>document.querySelector(s);
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const money=(n,precise=false)=>C.money(n,precise||n%100!==0?2:0);
   const pct=n=>Math.round(n*100);
-  const views={dashboard:'Overview',transactions:'Transactions',budgets:'Budgets',goals:'Savings goals',recurring:'Recurring',reports:'Reports',settings:'Settings & data'};
+  const views={dashboard:'Overview',assistant:'Smart AI',transactions:'Transactions',budgets:'Budgets',goals:'Savings goals',recurring:'Recurring',reports:'Reports',settings:'Settings & data'};
   const symbols={'Food & dining':'◔',Shopping:'▧',Transport:'⇢',Housing:'⌂',Utilities:'ϟ',Health:'✚',Education:'▤',Entertainment:'♪',Travel:'✈',Salary:'↓',Freelance:'◇',Allowance:'↓',Business:'▣',Gift:'✦',Other:'•'};
   let storageError='';
   let state=(()=>{try{const raw=localStorage.getItem(KEY);return raw?C.validateState(JSON.parse(raw)):C.seedState();}catch(e){storageError='Saved data could not be read. Use Settings to restore a valid backup.';return C.seedState();}})();
   let stored=!storageError;
   let view='dashboard',selectedMonth=C.monthOf(C.today());
+  let chat=[],chatDraft='';
   let filters={type:'all',category:'all',search:'',sort:'latest',allDates:false};
   let modalAction=null, toastTimer, oldFocus=null;
   let remoteSession=null,remoteBusy=false,localSnapshot=null;
@@ -20,13 +21,14 @@
   const modal=$('#modal');
   const viewEl=$('#view');
   monthInput.value=selectedMonth;
-  const isMonthly=()=>['dashboard','transactions','budgets','reports'].includes(view);
+  const isMonthly=()=>['dashboard','assistant','transactions','budgets','reports'].includes(view);
   const showToast=(message,error=false)=>{
     const t=$('#toast');t.textContent=message;t.classList.toggle('error',error);t.hidden=false;
     clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,4300);
   };
   function persist(next, announce=''){
     const clean=C.validateState(next);
+    if(clean.demo!==state.demo){chat=[];chatDraft='';}
     if(remoteSession){
       if(remoteBusy){showToast('Please wait for the previous account save.',true);return;}
       remoteBusy=true;
@@ -76,7 +78,7 @@
     applyTheme();$('#crumb').textContent=views[view];document.title=views[view]+' | Smart Expense Tracker';
     monthInput.hidden=!isMonthly();monthInput.value=selectedMonth;
     document.querySelectorAll('.nav-item').forEach(b=>{const active=b.dataset.view===view;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
-    const content=({dashboard,transactions,budgets,goals,recurring,reports,settings})[view]();
+    const content=({dashboard,assistant,transactions,budgets,goals,recurring,reports,settings})[view]();
     viewEl.innerHTML=statusBanner()+content;
     if(view==='transactions') renderTransactionResults();
   }
@@ -116,9 +118,36 @@
   function dashboard(){
     const t=C.totals(state.transactions,selectedMonth),prev=C.totals(state.transactions,C.monthShift(selectedMonth,-1));
     const diff=(n,p)=>p===0?'No prior month comparison':(n>=p?'+':'−')+Math.abs(Math.round((n-p)/p*100))+'% vs previous month';
-    return pageHeading('Your financial overview','Track what comes in, what goes out, and where your money goes.',action('scan-receipt','▤ Read receipt')+action('export-month','⇩ Export month'))+demoBanner()+
+    return pageHeading('Your financial overview','Track what comes in, what goes out, and where your money goes.',action('view-assistant','✦ Ask Smart AI','primary-button')+action('scan-receipt','▤ Read receipt')+action('export-month','⇩ Export month'))+demoBanner()+
       `<section class="stats-grid" aria-label="Financial summary">${stat('Balance through month',money(t.balance),'All recorded income less expenses','₹','hero-stat')}${stat('Monthly income',money(t.income),diff(t.income,prev.income),'↓')}${stat('Monthly expenses',money(t.expense),diff(t.expense,prev.expense),'↑')}${stat('Monthly net',money(t.net),t.income?'Net / income: '+Math.round(t.net/t.income*100)+'%':'Income not recorded','≈')}</section>
       <div class="dashboard-grid">${chart()}${breakdown()}<article class="panel table-panel">${panelHead('Recent transactions',C.fmtMonth(selectedMonth),action('view-transactions','View all','plain-button'))}${txTable(C.filterTransactions(state.transactions,{month:selectedMonth}).slice(0,5),true)}</article>${budgetOverview()}${insights()}</div>`;
+  }
+  const aiPrompts=['How much did I spend?','Predict next month expenses','Am I within budget?','Where can I save money?','Any unusual expenses?','How much to save for my goal?','Compare spending with last month','What bills are due?'];
+  function askAI(q){
+    const question=String(q||'').trim().slice(0,500);if(!question)return;
+    const result=AI.answer(question,state,selectedMonth);chat=[...chat,{question,...result}].slice(-14);chatDraft='';render();
+    const thread=$('#ai-thread');if(thread)thread.scrollTop=thread.scrollHeight;
+    $('#ai-question')?.focus();
+  }
+  function assistant(){
+    const f=AI.forecast(state,selectedMonth),alerts=AI.budgets(state,selectedMonth),flagged=AI.anomalies(state,selectedMonth);
+    const atRisk=alerts.filter(b=>b.status!=='on-track'),period=C.fmtMonth(selectedMonth);
+    const budgetLabels={over:'Over limit',limit:'Limit reached',near:'Near limit',risk:'Forecast risk','on-track':'Within limit'};
+    return pageHeading('Smart AI','Ask questions, spot spending patterns and plan ahead.',action('ai-clear','Clear chat'))+demoBanner()+
+      '<div class="ai-intro"><div class="ai-orb" aria-hidden="true">✦</div><div><strong>Private spending intelligence</strong><p>Answers use your saved records and transparent statistical models. No API key, external AI provider or data upload required.</p></div><span class="ai-local"><i></i> On-device</span></div>'+
+      '<div class="ai-metrics">'+
+      stat('Next-month estimate',f.available?money(f.estimate):'Not enough data',f.available?C.fmtMonth(f.next)+' · '+f.months+' observed months':'At least 3 completed months needed','≈')+
+      stat('Budget attention',String(atRisk.length),alerts.length?'Of '+alerts.length+' category budgets · '+period:'Set category budgets first','◷')+
+      stat('Review flags',String(flagged.length),period+' · not proof of fraud','◎')+'</div>'+
+      '<div class="ai-layout"><article class="panel ai-chat">'+
+      panelHead('Ask Smart AI','Current context: '+period,'<span class="ai-status">Read-only assistant</span>')+
+      '<div id="ai-thread" class="ai-thread" role="log" aria-live="polite" aria-label="Assistant conversation">'+(chat.length?chat.map(m=>'<div class="ai-message user"><span>You</span><p>'+esc(m.question)+'</p></div><div class="ai-message assistant-msg"><span>✦ Smart AI · '+esc(C.fmtMonth(m.month))+'</span><p>'+esc(m.text)+'</p>'+(m.detail?'<small>'+esc(m.detail)+'</small>':'')+'</div>').join(''):'<div class="ai-welcome"><div class="ai-orb" aria-hidden="true">✦</div><h2>How can I help with your spending?</h2><p>Ask about expenses, balances, budgets, predicted costs or savings goals.</p></div>')+'</div>'+
+      '<div class="ai-prompts">'+aiPrompts.map(q=>action('ai-prompt',q,'ai-chip',q)).join('')+'</div>'+
+      '<form id="ai-form" class="ai-composer"><label class="sr-only" for="ai-question">Ask a spending question</label><input id="ai-question" maxlength="500" autocomplete="off" placeholder="e.g. How much did I spend on food last month?" value="'+esc(chatDraft)+'" required><button class="primary-button" type="submit">Ask AI</button></form>'+
+      '<p class="ai-foot">Rule-guided language matching and statistical models, not a general-purpose chatbot. Chat is kept only for this session and cleared when you switch workspaces.</p></article>'+
+      '<div class="ai-side"><article class="panel panel-pad">'+panelHead('Spending forecast','Weighted recent-month average')+(f.available?'<div class="forecast-estimate">'+esc(money(f.estimate,true))+'</div><p class="ai-note">Estimated '+esc(C.fmtMonth(f.next))+' expenses. Historical observed range: '+esc(money(f.low))+' – '+esc(money(f.high))+'. This is not a confidence interval or guaranteed spending.</p><div class="forecast-bars">'+f.series.map(m=>'<div><span>'+esc(C.fmtMonth(m.month))+'</span><div class="forecast-track"><i style="width:'+Math.round(m.amount/Math.max(...f.series.map(x=>x.amount))*100)+'%"></i></div><strong>'+esc(money(m.amount))+'</strong></div>').join('')+'</div>':empty('More history needed','Add expenses for at least 3 completed months. Missing months are not treated as zero.'))+'</article>'+
+      '<article class="panel panel-pad">'+panelHead('Budget alerts',period,action('view-budgets','Manage','plain-button'))+(alerts.length?'<div class="ai-alerts">'+alerts.slice(0,6).map(b=>'<div><div class="ai-alert-title"><strong>'+esc(b.category)+'</strong><span class="ai-tag '+(b.status==='over'?'danger':b.status==='risk'||b.status==='near'||b.status==='limit'?'warn':'good')+'">'+budgetLabels[b.status]+'</span></div>'+progress(b.ratio)+'<small>'+esc(money(b.spent))+' / '+esc(money(b.limit))+(b.projected!==null?' · projected '+esc(money(b.projected)):'')+'</small></div>').join('')+'</div>':empty('No category budgets','Create limits to receive proactive alerts.'))+'</article>'+
+      '<article class="panel panel-pad">'+panelHead('Unusual spending','Statistical outliers and possible duplicates')+(flagged.length?'<div class="ai-alerts">'+flagged.slice(0,5).map(a=>'<div><div class="ai-alert-title"><strong>'+esc(a.description)+'</strong><span class="ai-tag warn">'+(a.kind==='duplicate'?'Possible duplicate':'Unusual amount')+'</span></div><small>'+esc(a.reason)+'</small>'+action('edit-transaction','Review transaction','plain-button',a.id)+'</div>').join('')+'</div>':empty('No flags right now','At least 4 historical transactions in a category are needed for amount-outlier detection.'))+'</article></div></div>';
   }
   const options=(values,selected,allLabel)=> (allLabel?`<option value="all">${esc(allLabel)}</option>`:'')+values.map(v=>`<option value="${esc(v)}"${v===selected?' selected':''}>${esc(v)}</option>`).join('');
   function transactions(){
@@ -248,13 +277,14 @@
     'add-goal':()=>goalModal(), 'edit-goal':id=>goalModal(item('goals',id)), 'contribute-goal':id=>contributeModal(item('goals',id)), 'delete-goal':id=>remove('goals',id,'goal'),
     'add-recurring':()=>recurringModal(), 'edit-recurring':id=>recurringModal(item('recurring',id)), 'delete-recurring':id=>remove('recurring',id,'recurring item'),
     'record-recurring':id=>{const r=item('recurring',id);if(confirm('Record '+r.name+' as a transaction dated '+C.fmtDate(r.nextDate)+' and advance its schedule?'))persist(C.recordRecurring(state,id),'Transaction recorded and schedule advanced.');},
+    'view-assistant':()=>setView('assistant'), 'ai-prompt':q=>askAI(q), 'ai-clear':()=>{chat=[];chatDraft='';render();},
     'view-transactions':()=>setView('transactions'), 'view-budgets':()=>setView('budgets'),
     'export-month':()=>csvExport(C.periodTransactions?C.periodTransactions(state.transactions,selectedMonth):C.filterTransactions(state.transactions,{month:selectedMonth}),selectedMonth),
     'export-filtered':()=>csvExport(filtered(),'filtered'), 'export-all':()=>csvExport(state.transactions,'all'),
     'import-csv':()=>$('#csv-file').click(), 'restore':()=>$('#backup-file').click(),
     'backup':()=>{download(JSON.stringify(state,null,2),'smart-spend-backup-'+C.today()+'.json','application/json');showToast('Backup downloaded.');},
-    'start-fresh':()=>{if(confirm('Clear all current records? Export a backup first if you need them.'))persist({...C.emptyState(),theme:state.theme},'Workspace cleared.');},
-    'restore-demo':()=>{if(confirm('Replace current records with sample data? Download a backup first.'))persist({...C.seedState(),theme:state.theme},'Sample workspace loaded.');},
+    'start-fresh':()=>{if(confirm('Clear all current records? Export a backup first if you need them.')){chat=[];chatDraft='';persist({...C.emptyState(),theme:state.theme},'Workspace cleared.');}},
+    'restore-demo':()=>{if(confirm('Replace current records with sample data? Download a backup first.')){chat=[];chatDraft='';persist({...C.seedState(),theme:state.theme},'Sample workspace loaded.');}},
     'scan-receipt':()=>window.SmartSpendAccount?.openReceipt?.(),
     'use-suggested-category':id=>{if($('#field-category'))$('#field-category').value=id;showToast('Suggested category applied.');},
     'print-report':()=>window.print(),
@@ -271,7 +301,8 @@
   $('#menu-toggle').addEventListener('click',()=>{const open=$('#sidebar').classList.toggle('open');$('#menu-overlay').hidden=!open;$('#menu-toggle').setAttribute('aria-expanded',String(open));});
   $('#menu-overlay').addEventListener('click',closeMenu);
   monthInput.addEventListener('change',()=>{if(C.validDate(monthInput.value+'-01')){selectedMonth=monthInput.value;render();}else monthInput.value=selectedMonth;});
-  viewEl.addEventListener('input',e=>{if(e.target.id==='tx-search'){filters.search=e.target.value;renderTransactionResults();}});
+  viewEl.addEventListener('input',e=>{if(e.target.id==='ai-question')chatDraft=e.target.value;else if(e.target.id==='tx-search'){filters.search=e.target.value;renderTransactionResults();}});
+  viewEl.addEventListener('submit',e=>{if(e.target.id==='ai-form'){e.preventDefault();askAI($('#ai-question').value);}});
   viewEl.addEventListener('change',e=>{
     const id=e.target.id;
     if(id==='tx-type')filters.type=e.target.value;else if(id==='tx-category')filters.category=e.target.value;else if(id==='tx-sort')filters.sort=e.target.value;else if(id==='tx-all-dates')filters.allDates=e.target.checked;else return;
@@ -299,7 +330,7 @@
   });
   $('#backup-file').addEventListener('change',async e=>{
     const file=e.target.files[0];e.target.value='';if(!file)return;
-    try{if(file.size>10000000)throw Error('Backup must be smaller than 10 MB.');const imported=C.validateState(JSON.parse(await file.text()));if(confirm('Replace all current data with this backup? Export existing records first if needed.'))persist(imported,'Backup restored.');}
+    try{if(file.size>10000000)throw Error('Backup must be smaller than 10 MB.');const imported=C.validateState(JSON.parse(await file.text()));if(confirm('Replace all current data with this backup? Export existing records first if needed.')){chat=[];chatDraft='';persist(imported,'Backup restored.');}}
     catch(err){showToast('Backup not restored: '+err.message,true);}
   });
   window.addEventListener('hashchange',()=>setView(location.hash.slice(1)));
@@ -311,13 +342,13 @@
     activateAccount(session,workspace){
       if(remoteBusy)throw Error('Wait for the current account save.');
       if(!remoteSession)localSnapshot={state,storageError,stored};
-      remoteSession=session;state=C.validateState(workspace.state);storageError='';stored=true;
+      chat=[];chatDraft='';remoteSession=session;state=C.validateState(workspace.state);storageError='';stored=true;
       selectedMonth=C.monthOf(C.today());render();showToast('Account workspace opened.');
     },
     leaveAccount(){
       if(remoteBusy)throw Error('Wait for the current account save.');
       if(localSnapshot){state=localSnapshot.state;storageError=localSnapshot.storageError;stored=localSnapshot.stored;}
-      remoteSession=null;localSnapshot=null;render();showToast('Offline workspace restored.');
+      chat=[];chatDraft='';remoteSession=null;localSnapshot=null;render();showToast('Offline workspace restored.');
     },
     refreshAccount(workspace){if(remoteSession){state=C.validateState(workspace.state);render();}},
     notify:showToast
