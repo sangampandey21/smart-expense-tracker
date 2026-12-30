@@ -27,12 +27,12 @@ function harness(){
   get,action:(name,id)=>listeners.click({target:{closest:s=>s==='[data-action]'?{dataset:{action:name,id}}:null}}),
   nav:name=>listeners.click({target:{closest:s=>s==='[data-view]'?{dataset:{view:name}}:null}}),
   submit:values=>get('#modal-form').emit('submit',{preventDefault(){},target:{values}}),
-  state:()=>JSON.parse(store.get('smart-spend-web-v2'))
+  state:()=>JSON.parse(store.get('smart-spend-web-v2')), app:window.SmartSpend
  };
 }
-test('dashboard and all six views render; theme and reset update persisted state',()=>{
+test('dashboard and all seven views render; theme and reset update persisted state',()=>{
  const h=harness();assert.match(h.get('#view').innerHTML,/Your financial overview/);
- for(const [key,label] of Object.entries({transactions:'Transactions',budgets:'Monthly budgets',goals:'Savings goals',recurring:'Recurring payments',settings:'Settings &amp; data'})){
+ for(const [key,label] of Object.entries({transactions:'Transactions',budgets:'Monthly budgets',goals:'Savings goals',recurring:'Recurring payments',reports:'Monthly report',settings:'Settings &amp; data'})){
   h.nav(key);assert(h.get('#view').innerHTML.includes(label),key); 
  }
  h.action('theme');assert.equal(h.state().theme,'light');
@@ -57,4 +57,14 @@ test('budget, goal contribution and due recurring forms actually update state',(
 test('invalid transaction keeps modal open and records an accessible error',()=>{
  const h=harness();h.action('start-fresh');h.action('add-transaction');h.submit({type:'expense',amount:'0',date:'2026-12-01',category:'Other'});
  assert(h.get('#modal').open);assert.match(h.get('#form-error').textContent,/greater than zero/);assert.equal(h.state().transactions.length,0);
+});
+
+test('account adapter persists separate remote workspace without overwriting offline state',async()=>{
+ const h=harness();const old=h.state();let remote=Core.emptyState();
+ h.app.activateAccount({username:'test-user',save:async state=>{remote=Core.validateState(state);return {state:remote};}},{state:remote});
+ h.action('add-transaction');h.submit({type:'income',amount:'33.21',date:'2026-12-02',category:'Salary',description:'Account record'});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(remote.transactions[0].amount,3321);
+ assert.deepEqual(h.state(),old);
+ h.app.leaveAccount();assert.deepEqual(h.state(),old);
 });
