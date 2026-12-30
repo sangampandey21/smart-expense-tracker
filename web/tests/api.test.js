@@ -45,7 +45,7 @@ test('HTTP account registration, isolation, revision control, persistence and lo
 test('local static server exposes assets but never database or internal source',async()=>{
  const api=await start(':memory:');
  try{
- for(const route of ['/','/styles.css','/app.js','/core.js','/account.js','/smart.js'])assert.equal((await fetch(api.origin+route)).status,200);
+ for(const route of ['/','/styles.css','/app.js','/core.js','/account.js','/smart.js','/intelligence.js'])assert.equal((await fetch(api.origin+route)).status,200);
  for(const route of ['/data/smartspend.sqlite','/database.cjs','/serve.cjs','/tests/api.test.js'])assert.equal((await fetch(api.origin+route)).status,404);
  assert.equal((await api.call('/api/status')).body.accounts,true);
  }finally{await api.close();}
