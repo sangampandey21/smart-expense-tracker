@@ -19,7 +19,7 @@ function harness(){
  }
  const get=s=>{if(!els.has(s))els.set(s,makeEl());return els.get(s);};
  const document={querySelector:get,querySelectorAll:()=>[],documentElement:{dataset:{}},activeElement:makeEl(),addEventListener:(n,fn)=>listeners[n]=fn};
- const window={ExpenseCore:Core,scrollTo(){},addEventListener(){}};
+ const window={ExpenseCore:Core,SpendAI:require('../intelligence.js'),scrollTo(){},addEventListener(){}};
  const ctx={document,window,location:loc,history:{replaceState(a,b,h){loc.hash=h;}},localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)},
    FormData:class{constructor(form){return Object.entries(form.values);}},confirm:()=>true,setTimeout:()=>1,clearTimeout(){},console};
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../app.js'),'utf8'),ctx);
@@ -30,9 +30,9 @@ function harness(){
   state:()=>JSON.parse(store.get('smart-spend-web-v2')), app:window.SmartSpend
  };
 }
-test('dashboard and all seven views render; theme and reset update persisted state',()=>{
+test('dashboard and all eight views render; theme and reset update persisted state',()=>{
  const h=harness();assert.match(h.get('#view').innerHTML,/Your financial overview/);
- for(const [key,label] of Object.entries({transactions:'Transactions',budgets:'Monthly budgets',goals:'Savings goals',recurring:'Recurring payments',reports:'Monthly report',settings:'Settings &amp; data'})){
+ for(const [key,label] of Object.entries({assistant:'Smart AI',transactions:'Transactions',budgets:'Monthly budgets',goals:'Savings goals',recurring:'Recurring payments',reports:'Monthly report',settings:'Settings &amp; data'})){
   h.nav(key);assert(h.get('#view').innerHTML.includes(label),key); 
  }
  h.action('theme');assert.equal(h.state().theme,'light');
@@ -67,4 +67,13 @@ test('account adapter persists separate remote workspace without overwriting off
  assert.equal(remote.transactions[0].amount,3321);
  assert.deepEqual(h.state(),old);
  h.app.leaveAccount();assert.deepEqual(h.state(),old);
+});
+
+test('AI prompt is grounded in current workspace, escaped, and cleared on account switch',()=>{
+ const h=harness();h.nav('assistant');h.action('ai-prompt','How much did I spend?');
+ assert.match(h.get('#view').innerHTML,/You recorded/);
+ h.action('ai-prompt','<script>alert(1)</script>');assert.match(h.get('#view').innerHTML,/&lt;script&gt;/);
+ h.app.activateAccount({username:'test-user'},{state:Core.emptyState()});assert.doesNotMatch(h.get('#view').innerHTML,/alert\(1\)/);
+ h.action('ai-prompt','How much did I spend?');assert.match(h.get('#view').innerHTML,/No recorded transactions/);
+ h.app.leaveAccount();assert.doesNotMatch(h.get('#view').innerHTML,/No recorded transactions/);
 });
