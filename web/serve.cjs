@@ -8,7 +8,7 @@ const assets=new Map([
  ['/',['index.html','text/html; charset=utf-8']],['/index.html',['index.html','text/html; charset=utf-8']],
  ['/styles.css',['styles.css','text/css; charset=utf-8']],['/core.js',['core.js','text/javascript; charset=utf-8']],
  ['/app.js',['app.js','text/javascript; charset=utf-8']],['/account.js',['account.js','text/javascript; charset=utf-8']],
- ['/smart.js',['smart.js','text/javascript; charset=utf-8']]
+ ['/smart.js',['smart.js','text/javascript; charset=utf-8']],['/intelligence.js',['intelligence.js','text/javascript; charset=utf-8']]
 ]);
 const baseHeaders={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY',
  'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"};
