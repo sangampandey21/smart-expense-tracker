@@ -1,4 +1,4 @@
-/* Local-first dashboard. Financial records never leave the browser. */
+/* Local-first dashboard with optional same-computer SQLite account workspaces. */
 (() => {
   'use strict';
   const C=window.ExpenseCore;
@@ -7,7 +7,7 @@
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const money=(n,precise=false)=>C.money(n,precise||n%100!==0?2:0);
   const pct=n=>Math.round(n*100);
-  const views={dashboard:'Overview',transactions:'Transactions',budgets:'Budgets',goals:'Savings goals',recurring:'Recurring',settings:'Settings & data'};
+  const views={dashboard:'Overview',transactions:'Transactions',budgets:'Budgets',goals:'Savings goals',recurring:'Recurring',reports:'Reports',settings:'Settings & data'};
   const symbols={'Food & dining':'◔',Shopping:'▧',Transport:'⇢',Housing:'⌂',Utilities:'ϟ',Health:'✚',Education:'▤',Entertainment:'♪',Travel:'✈',Salary:'↓',Freelance:'◇',Allowance:'↓',Business:'▣',Gift:'✦',Other:'•'};
   let storageError='';
   let state=(()=>{try{const raw=localStorage.getItem(KEY);return raw?C.validateState(JSON.parse(raw)):C.seedState();}catch(e){storageError='Saved data could not be read. Use Settings to restore a valid backup.';return C.seedState();}})();
@@ -15,17 +15,31 @@
   let view='dashboard',selectedMonth=C.monthOf(C.today());
   let filters={type:'all',category:'all',search:'',sort:'latest',allDates:false};
   let modalAction=null, toastTimer, oldFocus=null;
+  let remoteSession=null,remoteBusy=false,localSnapshot=null;
   const monthInput=$('#month-select');
   const modal=$('#modal');
   const viewEl=$('#view');
   monthInput.value=selectedMonth;
-  const isMonthly=()=>['dashboard','transactions','budgets'].includes(view);
+  const isMonthly=()=>['dashboard','transactions','budgets','reports'].includes(view);
   const showToast=(message,error=false)=>{
     const t=$('#toast');t.textContent=message;t.classList.toggle('error',error);t.hidden=false;
     clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,4300);
   };
   function persist(next, announce=''){
     const clean=C.validateState(next);
+    if(remoteSession){
+      if(remoteBusy){showToast('Please wait for the previous account save.',true);return;}
+      remoteBusy=true;
+      const session=remoteSession;
+      session.save(clean).then(result=>{
+        if(remoteSession!==session)return;
+        state=C.validateState(result.state);storageError='';stored=true;render();
+        if(announce)showToast(announce);
+      }).catch(err=>{
+        if(remoteSession===session)showToast(err.message||'Account save failed; previous data is unchanged.',true);
+      }).finally(()=>{remoteBusy=false;});
+      return;
+    }
     state=clean;
     try{localStorage.setItem(KEY,JSON.stringify(clean));stored=true;storageError='';}
     catch(e){stored=false;storageError='Browser storage is unavailable. Export a backup before closing this page.';}
@@ -36,7 +50,9 @@
     document.documentElement.dataset.theme=state.theme;
     $('#theme-label').textContent=state.theme==='dark'?'Light appearance':'Dark appearance';
     $('#theme-icon').textContent=state.theme==='dark'?'☀':'☾';
-    $('#workspace-mode').textContent=state.demo?'Sample data':'Local records';
+    $('#workspace-mode').textContent=remoteSession?'SQLite account · '+remoteSession.username:state.demo?'Sample data':'Local records';
+    if($('#privacy-title'))$('#privacy-title').textContent=remoteSession?'Account workspace':'Local workspace';
+    if($('#privacy-copy'))$('#privacy-copy').textContent=remoteSession?'Saved to your local SQLite database.':'Your data stays in this browser.';
   }
   function closeMenu(){
     $('#sidebar').classList.remove('open');$('#menu-overlay').hidden=true;$('#menu-toggle').setAttribute('aria-expanded','false');
@@ -60,7 +76,7 @@
     applyTheme();$('#crumb').textContent=views[view];document.title=views[view]+' | Smart Expense Tracker';
     monthInput.hidden=!isMonthly();monthInput.value=selectedMonth;
     document.querySelectorAll('.nav-item').forEach(b=>{const active=b.dataset.view===view;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
-    const content=({dashboard,transactions,budgets,goals,recurring,settings})[view]();
+    const content=({dashboard,transactions,budgets,goals,recurring,reports,settings})[view]();
     viewEl.innerHTML=statusBanner()+content;
     if(view==='transactions') renderTransactionResults();
   }
@@ -100,14 +116,14 @@
   function dashboard(){
     const t=C.totals(state.transactions,selectedMonth),prev=C.totals(state.transactions,C.monthShift(selectedMonth,-1));
     const diff=(n,p)=>p===0?'No prior month comparison':(n>=p?'+':'−')+Math.abs(Math.round((n-p)/p*100))+'% vs previous month';
-    return pageHeading('Your financial overview','Track what comes in, what goes out, and where your money goes.',action('export-month','⇩ Export month'))+demoBanner()+
+    return pageHeading('Your financial overview','Track what comes in, what goes out, and where your money goes.',action('scan-receipt','▤ Read receipt')+action('export-month','⇩ Export month'))+demoBanner()+
       `<section class="stats-grid" aria-label="Financial summary">${stat('Balance through month',money(t.balance),'All recorded income less expenses','₹','hero-stat')}${stat('Monthly income',money(t.income),diff(t.income,prev.income),'↓')}${stat('Monthly expenses',money(t.expense),diff(t.expense,prev.expense),'↑')}${stat('Monthly net',money(t.net),t.income?'Net / income: '+Math.round(t.net/t.income*100)+'%':'Income not recorded','≈')}</section>
       <div class="dashboard-grid">${chart()}${breakdown()}<article class="panel table-panel">${panelHead('Recent transactions',C.fmtMonth(selectedMonth),action('view-transactions','View all','plain-button'))}${txTable(C.filterTransactions(state.transactions,{month:selectedMonth}).slice(0,5),true)}</article>${budgetOverview()}${insights()}</div>`;
   }
   const options=(values,selected,allLabel)=> (allLabel?`<option value="all">${esc(allLabel)}</option>`:'')+values.map(v=>`<option value="${esc(v)}"${v===selected?' selected':''}>${esc(v)}</option>`).join('');
   function transactions(){
     const categories=[...new Set([...C.CATEGORIES.expense,...C.CATEGORIES.income,...state.transactions.map(t=>t.category)])].sort();
-    return pageHeading('Transactions','Search, manage and export your income and expense records.',action('import-csv','⇧ Import CSV')+action('export-filtered','⇩ Export CSV'))+
+    return pageHeading('Transactions','Search, manage and export your income and expense records.',action('scan-receipt','▤ Read receipt')+action('import-csv','⇧ Import CSV')+action('export-filtered','⇩ Export CSV'))+
       `<article class="panel"><div class="filters"><div class="search-filter"><label class="filter-label" for="tx-search">Search</label><input id="tx-search" placeholder="Description, category, amount…" value="${esc(filters.search)}"></div><div><label class="filter-label" for="tx-type">Type</label><select id="tx-type"><option value="all">All types</option><option value="income"${filters.type==='income'?' selected':''}>Income</option><option value="expense"${filters.type==='expense'?' selected':''}>Expense</option></select></div><div><label class="filter-label" for="tx-category">Category</label><select id="tx-category">${options(categories,filters.category,'All categories')}</select></div><div class="sort-filter"><label class="filter-label" for="tx-sort">Sort</label><select id="tx-sort">${[['latest','Newest first'],['oldest','Oldest first'],['highest','Highest amount'],['lowest','Lowest amount']].map(([v,l])=>`<option value="${v}"${filters.sort===v?' selected':''}>${l}</option>`).join('')}</select></div><label style="display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;grid-column:1/-1"><input type="checkbox" id="tx-all-dates" style="min-height:0" ${filters.allDates?'checked':''}> Show all months</label></div><div id="transaction-results"></div></article>`;
   }
   function filtered(){return C.filterTransactions(state.transactions,{...filters,month:filters.allDates?'':selectedMonth});}
@@ -130,9 +146,21 @@
     return pageHeading('Recurring payments','Manage scheduled bills and income. Nothing is charged automatically; record a due item when it actually occurs.',action('add-recurring','＋ Schedule item','primary-button'))+
       `<div class="mini-stats">${mini('Scheduled items',String(list.length))}${mini('Due or overdue',String(due.length))}${mini('Due expenses',money(due.filter(r=>r.type==='expense').reduce((n,r)=>n+r.amount,0)))}</div>${list.length?`<section class="cards">${list.map(r=>`<article class="feature-card"><div class="feature-top"><div><h2>${esc(r.name)}</h2><small>${esc(r.category)} · ${esc(r.frequency)}</small></div><span class="pill ${r.nextDate<=C.today()?'warning':''}">${r.nextDate<=C.today()?'Due':'Upcoming'}</span></div><div class="feature-amount ${r.type==='income'?'positive':'negative'}">${r.type==='income'?'+':'−'}${esc(money(r.amount))}</div><p>Next date: ${esc(C.fmtDate(r.nextDate))}</p><div class="feature-actions"><button class="primary-button" data-action="record-recurring" data-id="${esc(r.id)}" ${r.nextDate>C.today()?'disabled':''}>Record ${r.type==='income'?'income':'payment'}</button>${action('edit-recurring','Edit','secondary-button',r.id)}${iconAction('delete-recurring','Delete recurring item','×',r.id)}</div></article>`).join('')}</section>`:'<section class="panel">'+empty('No recurring items','Schedule a bill, subscription or regular income.',action('add-recurring','Schedule item','primary-button'))+'</section>'}`;
   }
+  function reports(){
+    const total=C.totals(state.transactions,selectedMonth),groups=C.spending(state.transactions,selectedMonth);
+    const b=C.budgetStatus(state,selectedMonth),past=C.totals(state.transactions,C.monthShift(selectedMonth,-1));
+    return pageHeading('Monthly report','Review a printable summary of '+C.fmtMonth(selectedMonth)+'.',action('print-report','Print / Save PDF')+action('export-summary','Export summary CSV'))+
+      `<div class="mini-stats">${mini('Income',money(total.income))}${mini('Expenses',money(total.expense))}${mini('Monthly net',money(total.net))}</div><div class="report-grid">${chart()}${breakdown()}<article class="panel panel-pad">${panelHead('Month comparison','Compared with '+C.fmtMonth(C.monthShift(selectedMonth,-1)))}<div class="report-lines"><div><span>Income change</span><strong>${esc(money(total.income-past.income))}</strong></div><div><span>Expense change</span><strong>${esc(money(total.expense-past.expense))}</strong></div><div><span>Recorded transactions</span><strong>${total.count}</strong></div><div><span>Budget limits exceeded</span><strong>${b.filter(x=>x.ratio>1).length}</strong></div></div></article><article class="panel panel-pad">${panelHead('Expenses by category')}${groups.length?'<div class="report-lines">'+groups.map(g=>'<div><span>'+esc(g.category)+'</span><strong>'+esc(money(g.amount,true))+'</strong></div>').join('')+'</div>':empty('No expenses','No spending recorded for this month.')}</article><article class="panel table-panel report-full">${panelHead('Monthly transaction details')}${txTable(C.filterTransactions(state.transactions,{month:selectedMonth}),true)}</article></div>`;
+  }
+  function summaryCSV(){
+    const t=C.totals(state.transactions,selectedMonth);
+    const cell=x=>'"'+String(x).replace(/"/g,'""')+'"';
+    const safe=x=>cell(/^[\s]*[=+\-@]/.test(x)?"'"+x:x);
+    return 'metric,amount_inr\r\n'+[['Income',t.income],['Expense',t.expense],['Net',t.net],['Balance through month',t.balance],...C.spending(state.transactions,selectedMonth).map(g=>['Category: '+g.category,g.amount])].map(([k,v])=>safe(k)+','+C.fromPaise(v)).join('\r\n');
+  }
   function settings(){
     return pageHeading('Settings & data','Manage your workspace, imports, backups and privacy.')+
-      `<div class="settings-grid"><article class="panel settings-card"><h2>Import & export</h2><p>Import transaction CSVs exported by the original Java desktop edition. Export all records as spreadsheet-friendly CSV. Identical imported records are skipped.</p><div class="settings-actions">${action('import-csv','⇧ Import CSV')}${action('export-all','⇩ Export all CSV')}</div></article><article class="panel settings-card"><h2>Backup & restore</h2><p>Download a JSON backup including transactions, budgets, goals and recurring items. Restoring a backup replaces the current workspace.</p><div class="settings-actions">${action('backup','⇩ Download backup')}${action('restore','⇧ Restore backup')}</div></article><article class="panel settings-card"><h2>Appearance</h2><p>Switch between the dark dashboard and a light appearance. Your preference is saved on this browser.</p><div class="settings-actions">${action('theme',state.theme==='dark'?'☀ Use light mode':'☾ Use dark mode')}</div></article><article class="panel settings-card"><h2>Workspace</h2><p>${state.demo?'You are using a sample-data workspace. Start fresh when you are ready.':'You are using your own local workspace. Back up records before resetting.'}</p><div class="settings-actions">${action('start-fresh','Clear workspace','danger-button')}${action('restore-demo','Load sample records')}</div></article></div><div class="settings-note"><strong>Privacy:</strong> Web edition is a local-first demonstration, with no sign-in, bank connection, server storage, or encryption. Avoid storing sensitive financial records on shared devices. Your browser may delete local data; keep a backup. The original Java/MySQL desktop edition remains a separate app.</div>`;
+      `<div class="settings-grid"><article class="panel settings-card"><h2>Import & export</h2><p>Import transaction CSVs exported by the original Java desktop edition. Export all records as spreadsheet-friendly CSV. Identical imported records are skipped.</p><div class="settings-actions">${action('import-csv','⇧ Import CSV')}${action('export-all','⇩ Export all CSV')}</div></article><article class="panel settings-card"><h2>Backup & restore</h2><p>Download a JSON backup including transactions, budgets, goals and recurring items. Restoring a backup replaces the current workspace.</p><div class="settings-actions">${action('backup','⇩ Download backup')}${action('restore','⇧ Restore backup')}</div></article><article class="panel settings-card"><h2>Appearance</h2><p>Switch between the dark dashboard and a light appearance. Your preference is saved on this browser.</p><div class="settings-actions">${action('theme',state.theme==='dark'?'☀ Use light mode':'☾ Use dark mode')}</div></article><article class="panel settings-card"><h2>Workspace</h2><p>${state.demo?'You are using a sample-data workspace. Start fresh when you are ready.':'You are using your own local workspace. Back up records before resetting.'}</p><div class="settings-actions">${action('start-fresh','Clear workspace','danger-button')}${action('restore-demo','Load sample records')}</div></article></div><div class="settings-note"><strong>Privacy:</strong> The offline workspace saves in browser storage. Optional local accounts use a SQLite database on this computer. Neither mode connects to banks or makes payments; data is not encrypted at rest. Avoid shared devices and keep backups. The original Java/MySQL edition remains separate.</div>`;
   }
   // Dialog controls
   const field=(label,name,type,value='',attrs='',full=false)=>`<div class="form-field ${full?'full':''}"><label for="field-${name}">${esc(label)}</label><input id="field-${name}" name="${name}" type="${type}" value="${esc(value)}" ${attrs}></div>`;
@@ -150,16 +178,25 @@
     first?.focus();
   }
   function closeModal(){if(modal.open)modal.close();}
-  function txModal(item){
-    const type=item?.type||'expense';
-    const fields=selectField('Type','type',[['expense','Expense'],['income','Income']],type)+amountField('amount',item?C.fromPaise(item.amount):'')+
-      field('Date','date','date',item?.date||modalDate(),'required min="1900-01-01" max="2200-12-31"')+
-      categoryField(type,item?.category)+`<div class="form-field full"><label for="field-description">Description</label><textarea id="field-description" name="description" rows="2" maxlength="500" placeholder="What was this transaction for?">${esc(item?.description||'')}</textarea></div>`;
+  function txModal(item,draft=null){
+    const type=item?.type||draft?.type||'expense';
+    const fields=selectField('Type','type',[['expense','Expense'],['income','Income']],type)+amountField('amount',item?C.fromPaise(item.amount):draft?.amount||'')+
+      field('Date','date','date',item?.date||draft?.date||modalDate(),'required min="1900-01-01" max="2200-12-31"')+
+      categoryField(type,item?.category||draft?.category)+`<div class="form-field full"><label for="field-description">Description</label><textarea id="field-description" name="description" rows="2" maxlength="500" placeholder="What was this transaction for?">${esc(item?.description||draft?.description||'')}</textarea><div id="category-suggestion" class="suggestion" hidden></div></div>`;
     openModal(item?'Edit transaction':'Add transaction','Record an income or expense in your workspace.',fields,item?'Save changes':'Add transaction',data=>{
       const t=C.transaction(data,item?.id);
       selectedMonth=C.monthOf(t.date);
       return [{...state,transactions:item?state.transactions.map(x=>x.id===item.id?t:x):[t,...state.transactions]},item?'Transaction updated.':'Transaction added.'];
     });
+    updateSuggestion();
+  }
+  function updateSuggestion(){
+    if(!window.SmartTools)return;
+    const box=$('#category-suggestion'),desc=$('#field-description'),type=$('#field-type');
+    if(!box||!desc||!type)return;
+    const result=window.SmartTools.suggest(desc.value,state.transactions,type.value);
+    if(!result){box.hidden=true;return;}
+    box.hidden=false;box.innerHTML=`<span>Suggested: <strong>${esc(result.category)}</strong> · ${esc(result.method)}</span><button type="button" class="plain-button" data-action="use-suggested-category" data-id="${esc(result.category)}">Apply</button>`;
   }
   function budgetModal(item){
     const fields=categoryField('expense',item?.category)+field('Month','month','month',item?.month||selectedMonth,'required min="1900-01" max="2200-12"')+amountField('limit',item?C.fromPaise(item.limit):'','Monthly limit (₹)');
@@ -218,6 +255,10 @@
     'backup':()=>{download(JSON.stringify(state,null,2),'smart-spend-backup-'+C.today()+'.json','application/json');showToast('Backup downloaded.');},
     'start-fresh':()=>{if(confirm('Clear all current records? Export a backup first if you need them.'))persist({...C.emptyState(),theme:state.theme},'Workspace cleared.');},
     'restore-demo':()=>{if(confirm('Replace current records with sample data? Download a backup first.'))persist({...C.seedState(),theme:state.theme},'Sample workspace loaded.');},
+    'scan-receipt':()=>window.SmartSpendAccount?.openReceipt?.(),
+    'use-suggested-category':id=>{if($('#field-category'))$('#field-category').value=id;showToast('Suggested category applied.');},
+    'print-report':()=>window.print(),
+    'export-summary':()=>{download(summaryCSV(),'smartspend-report-'+selectedMonth+'.csv','text/csv;charset=utf-8');showToast('Monthly summary exported.');},
     'theme':()=>persist({...state,theme:state.theme==='dark'?'light':'dark'}),
     'close-modal':closeModal
   };
@@ -240,11 +281,12 @@
     if(e.target.name!=='type')return;
     const cats=[...new Set([...C.CATEGORIES[e.target.value],...state.transactions.filter(t=>t.type===e.target.value).map(t=>t.category)])];
     $('#category-list').innerHTML=cats.map(x=>`<option value="${esc(x)}"></option>`).join('');
-    $('#field-category').value=cats[0];
+    $('#field-category').value=cats[0];updateSuggestion();
   });
+  $('#modal-fields').addEventListener('input',e=>{if(e.target.name==='description')updateSuggestion();});
   $('#modal-form').addEventListener('submit',e=>{
     e.preventDefault();if(!modalAction)return;
-    try{const data=Object.fromEntries(new FormData(e.target));const [next,message]=modalAction(data);C.validateState(next);closeModal();persist(next,message);}
+    try{if(remoteBusy)throw Error('Wait for the previous account save.');const data=Object.fromEntries(new FormData(e.target));const [next,message]=modalAction(data);C.validateState(next);closeModal();persist(next,message);}
     catch(err){$('#form-error').textContent=err.message;}
   });
   modal.addEventListener('close',()=>{modalAction=null;$('#form-error').textContent='';if(oldFocus?.isConnected)oldFocus.focus();});
@@ -261,6 +303,25 @@
     catch(err){showToast('Backup not restored: '+err.message,true);}
   });
   window.addEventListener('hashchange',()=>setView(location.hash.slice(1)));
+  window.SmartSpend={
+    records:()=>state.transactions.slice(),
+    isAccount:()=>!!remoteSession,
+    busy:()=>remoteBusy,
+    openReceiptTransaction:draft=>txModal(null,draft),
+    activateAccount(session,workspace){
+      if(remoteBusy)throw Error('Wait for the current account save.');
+      if(!remoteSession)localSnapshot={state,storageError,stored};
+      remoteSession=session;state=C.validateState(workspace.state);storageError='';stored=true;
+      selectedMonth=C.monthOf(C.today());render();showToast('Account workspace opened.');
+    },
+    leaveAccount(){
+      if(remoteBusy)throw Error('Wait for the current account save.');
+      if(localSnapshot){state=localSnapshot.state;storageError=localSnapshot.storageError;stored=localSnapshot.stored;}
+      remoteSession=null;localSnapshot=null;render();showToast('Offline workspace restored.');
+    },
+    refreshAccount(workspace){if(remoteSession){state=C.validateState(workspace.state);render();}},
+    notify:showToast
+  };
   // First load persists seeded records, without replacing a corrupt backup automatically.
   if(!storageError){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){stored=false;storageError='Browser storage is unavailable. Export a backup before closing this page.';}}
   applyTheme();setView(location.hash.slice(1)||'dashboard',false);
