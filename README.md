@@ -1,5 +1,13 @@
 # Smart Expense Tracker
 
+## New: Smart Expense Tracker Web Edition (v2)
+
+A responsive, local-first dashboard companion with transaction search and editing, monthly budgets, savings goals, recurring payment schedules, spending charts, rule-based insights, CSV import/export and JSON backups. The Java/MySQL desktop version below remains unchanged.
+
+Run the browser edition locally with Node.js 20 or newer: `cd web` then `npm start` and open `http://127.0.0.1:8000`. See the [Web Edition documentation](web/README.md) for all features, testing and privacy limitations.
+
+---
+
 A Java Swing desktop application for personal finance, built around MVC and a MySQL database. Features bcrypt password hashing, income/expense CRUD, balance calculations, categorization and PDF, XLSX, CSV and TXT report exports.
 
 ## Local setup
