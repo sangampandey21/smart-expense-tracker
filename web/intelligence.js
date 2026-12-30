@@ -127,19 +127,28 @@
   const tx=state.transactions.filter(t=>t.date<=today),t=C.totals(tx,month),groups=C.spending(tx,month),cat=category(question,state);
   const noData='No recorded transactions for '+title+'. Add or import records to get useful answers.';
   if(!intent)return out('I can help with recorded expenses, income, balances, budgets, spending comparisons, savings goals, recurring bills and expense predictions. Try one of the prompts below.','I do not make payments, modify your records or provide investment advice.','unsupported');
+  // Don't silently substitute the whole month for a narrower, unsupported request.
+  const clarify=()=>out('I can check one category for the reporting month, this month or last month. Choose a month above or try “How much did I spend on food last month?”','For specific merchants or dates, use Transactions and its search filters.','unsupported');
+  if(['spending','top','comparison','balance','income','budget'].includes(intent)&&/\b(today|yesterday|week|weekly|year|yearly|quarter|january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|\d{4})\b/.test(q))return clarify();
+  if(intent==='spending'&&!cat&&/\b(on|at|for|from)\s+(?!this month|last month|the month|previous month|current month)/.test(q))return clarify();
+  if(intent==='spending'&&cat&&/\b(and|versus|vs)\b/.test(q.replace(/food and dining/g,'food')))return clarify();
   if(intent==='spending'){const rows=expenses(state,month,today).filter(t=>!cat||t.category===cat);return out(rows.length?'You recorded '+cash(sum(rows))+' in '+(cat||'expenses')+' during '+title+'.':(cat?'No '+cat+' expenses are recorded for '+title+'.':noData),rows.length?rows.length+' expense record'+(rows.length===1?'':'s')+'. This is based only on recorded data.':'');}
+  if(intent==='income'&&/\bsalary\b/.test(q)){
+   const salary=tx.filter(row=>row.type==='income'&&row.category.toLowerCase()==='salary'&&C.monthOf(row.date)===month);
+   return out(salary.length?'Recorded salary for '+title+' is '+cash(sum(salary))+'.':'No salary is recorded for '+title+'.');
+  }
   if(intent==='income')return out(t.count?'Recorded income for '+title+' is '+cash(t.income)+'.':noData,'This excludes unrecorded income.');
   if(intent==='balance')return out(t.count?'Your net recorded income after expenses for '+title+' is '+cash(t.net)+'. Your cumulative recorded balance through that month is '+cash(t.balance)+'.':noData,'These are tracker figures, not a verified bank balance.');
   if(intent==='top')return out(groups.length?groups.slice(0,3).map((g,i)=>(i+1)+'. '+g.category+' — '+cash(g.amount)+' ('+Math.round(g.amount/t.expense*100)+'%)').join('\n'):noData,'Top expense categories for '+title+'.');
   if(intent==='comparison'){
-   const prev=C.monthShift(month,-1),p=C.totals(tx,prev);
-   if(!p.expense||!t.expense)return out('Both '+title+' and '+C.fmtMonth(prev)+' need recorded expenses for a meaningful comparison.');
+   const prev=C.monthShift(month,-1),scope=cat?tx.filter(row=>row.category===cat):tx,p=C.totals(scope,prev),now=C.totals(scope,month);
+   if(!p.expense||!now.expense)return out('Both '+title+' and '+C.fmtMonth(prev)+' need recorded expenses for a meaningful comparison.');
    // Current month comparison only through the same day of the previous month.
    const isCurrent=month===current,prevCut=C.dateAt(prev,Number(today.slice(8)));
-   const baseline=isCurrent?sum(expenses(state,prev,prevCut)):p.expense;
+   const baseline=isCurrent?sum(expenses({transactions:scope},prev,prevCut)):p.expense;
    if(!baseline)return out('No comparable expenses are recorded through the same day last month.');
-   const change=(t.expense-baseline)/baseline*100;
-   return out('You recorded '+cash(t.expense)+' vs '+cash(baseline)+' in the comparison period ('+Math.abs(change).toFixed(1)+'% '+(change>0?'higher':change<0?'lower':'change')+').',isCurrent?'Compared through the same calendar day last month.':'Compared with the complete previous calendar month.');
+   const change=(now.expense-baseline)/baseline*100;
+   return out('You recorded '+cash(now.expense)+(cat?' in '+cat:'')+' vs '+cash(baseline)+' in the comparison period ('+Math.abs(change).toFixed(1)+'% '+(change>0?'higher':change<0?'lower':'change')+').',isCurrent?'Compared through the same calendar day last month.':'Compared with the complete previous calendar month.');
   }
   if(intent==='forecast'){
    const f=forecast(state,month,today);

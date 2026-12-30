@@ -2,6 +2,8 @@
 
 A responsive, local-first companion to the original Java Swing + MySQL project, with an optional local SQLite account server. The desktop version and its database schema are unchanged. Browser and account workspaces can import desktop transaction CSV exports.
 
+[Open the interactive demo](https://smartspend-v3-preview.outeranole1024.chatgpt.site/) · [Ask about the sample records](https://smartspend-v3-preview.outeranole1024.chatgpt.site/#assistant)
+
 ## Quick start
 
 Use **Node.js 24 or newer**, which provides the SQLite module. There are no npm package dependencies or API keys.
@@ -11,7 +13,7 @@ cd web
 npm start
 ```
 
-Open **http://127.0.0.1:8000** in a browser. The first launch contains clearly labeled sample data generated around the current month. Choose **Start with your own records** to clear the offline sample workspace, or **Sign in / Register** to create an initially empty SQLite-backed workspace. Account data and offline browser data remain separate. Import a JSON backup or desktop CSV into the desired workspace to migrate records deliberately.
+Open **http://127.0.0.1:8000** in a browser. The first launch contains clearly labeled sample data generated around the current month. Choose **Start fresh** to clear the offline sample workspace, or **Sign in / Register** to create an initially empty SQLite-backed workspace. Account data and offline browser data remain separate. Import a JSON backup or desktop CSV into the desired workspace to migrate records deliberately.
 
 ### Receipt scanning
 
@@ -19,7 +21,7 @@ Paste receipt text in the **Read receipt** dialog, or install the optional **Tes
 
 ### Static demo
 
-To run without Node or account mode, host the following files together: `index.html`, `styles.css`, `core.js`, `smart.js`, `intelligence.js`, `app.js`, `account.js`. The static build supports browser-local data, receipt text parsing, classifier, exports and all dashboard views. It does **not** support server accounts or photo OCR.
+To run without Node or account mode, add `data-demo` to the opening `<html>` tag and host the following files together: `index.html`, `styles.css`, `core.js`, `smart.js`, `intelligence.js`, `app.js`, `account.js`. The static build supports browser-local data, receipt text parsing, classifier, exports and all dashboard views. It does **not** support server accounts or photo OCR.
 
 ## Smart AI assistant (v4)
 
@@ -85,9 +87,9 @@ The editions don't automatically synchronize. CSV exports are spreadsheet-friend
 npm test
 ```
 
-32 automated tests cover exact money math, month boundaries, budget calculations, filters, CSV parsing/validation, recurring date logic, backups, local classifier, receipt parser, image validation, prediction, anomaly detection, budget risk, intent routing, grounded answers, and simulated UI events; real HTTP tests verify registration, passwords, account isolation, SQLite persistence after a server restart, session expiry by logout, stale revisions and origin checks. A synthetic printed receipt was also processed through the actual OCR endpoint during development.
+34 automated tests cover exact money math, month boundaries, budget calculations, filters, CSV parsing/validation, recurring date logic, backups, local classifier, receipt parser, image validation, prediction, anomaly detection, budget risk, intent routing, grounded answers, and simulated UI events; real HTTP tests verify registration, passwords, account isolation, SQLite persistence after a server restart, session expiry by logout, stale revisions and origin checks. A synthetic printed receipt was also processed through the actual OCR endpoint during development.
 
-The UI tests use a simulated DOM event harness rather than a real browser. The assistant is also checked in the hosted preview on a desktop browser. Full mobile device review and externally hosted account deployment remain outside this iteration.
+The UI tests use a simulated DOM event harness rather than a real browser. A desktop browser check covered the sample dashboard and a category question in Smart AI. Full mobile device review and externally hosted account deployment remain outside this iteration.
 
 ## Data and security scope
 

@@ -93,7 +93,7 @@
  window.SmartSpendAccount={openReceipt};
  // No API calls in file:// mode. Hosted static demos fall back gracefully.
  (async()=>{
-  if(location.protocol!=='http:'&&location.protocol!=='https:')return;
+  if(!['localhost','127.0.0.1'].includes(location.hostname)||document.documentElement.hasAttribute('data-demo'))return;
   try{capabilities=await request('/api/status');syncLabels();
     if(!capabilities.accounts)return;
     const session=await request('/api/session');

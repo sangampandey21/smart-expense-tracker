@@ -60,7 +60,7 @@
     $('#sidebar').classList.remove('open');$('#menu-overlay').hidden=true;$('#menu-toggle').setAttribute('aria-expanded','false');
   }
   function setView(next,scroll=true){
-    if(!views[next])next='dashboard';
+    if(!Object.hasOwn(views,next))next='dashboard';
     view=next;history.replaceState(null,'','#'+view);closeMenu();render();
     if(scroll){window.scrollTo({top:0,behavior:'instant'});$('#main').focus({preventScroll:true});}
   }
@@ -72,15 +72,16 @@
   const mini=(label,value)=>`<div class="mini-stat"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`;
   const progress=(ratio)=>`<div class="progress-track" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100,Math.max(0,pct(ratio)))}" aria-label="Progress"><div class="progress-fill ${ratio>1?'over':ratio>=.8?'near':''}" style="width:${Math.min(100,Math.max(0,pct(ratio)))}%"></div></div>`;
   const stat=(label,value,detail,symbol,cls='')=>`<article class="stat ${cls}"><div class="stat-top"><span class="stat-label">${esc(label)}</span><span class="stat-icon" aria-hidden="true">${esc(symbol)}</span></div><div class="stat-value">${esc(value)}</div><div class="stat-detail">${esc(detail)}</div></article>`;
-  const demoBanner=()=>state.demo?`<div class="demo-strip"><span><strong>Sample workspace.</strong> These are illustrative records, not your actual finances.</span>${action('start-fresh','Start with your own records','plain-button')}</div>`:'';
+  const demoBanner=()=>state.demo?`<div class="demo-strip"><span><strong>Sample workspace.</strong> Changes stay in this browser.</span>${action('start-fresh','Start fresh','plain-button')}</div>`:'';
   const statusBanner=()=>storageError?`<div class="demo-strip" role="alert"><span>${esc(storageError)}</span>${action('backup','Export backup','plain-button')}</div>`:'';
   function render(){
-    applyTheme();$('#crumb').textContent=views[view];document.title=views[view]+' | Smart Expense Tracker';
+    applyTheme();$('#crumb').textContent=views[view];document.title=views[view]+' | SmartSpend';
     monthInput.hidden=!isMonthly();monthInput.value=selectedMonth;
     document.querySelectorAll('.nav-item').forEach(b=>{const active=b.dataset.view===view;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
     const content=({dashboard,assistant,transactions,budgets,goals,recurring,reports,settings})[view]();
     viewEl.innerHTML=statusBanner()+content;
     if(view==='transactions') renderTransactionResults();
+    if(view==='assistant'&&chat.length){const log=$('#ai-thread');if(log)log.scrollTop=log.scrollHeight;}
   }
   function chart(){
     const tr=C.trend(state.transactions,selectedMonth), max=Math.max(100000,...tr.flatMap(x=>[x.income,x.expense]));
@@ -110,7 +111,7 @@
     const messages=[];
     if(groups.length)messages.push(['◎','Largest expense category',groups[0].category+' accounts for '+Math.round(100*groups[0].amount/t.expense)+'% of this month’s expenses.']);
     if(previous.expense>0){const change=(t.expense-previous.expense)/previous.expense;messages.push(['⇅','Month-over-month spending',Math.abs(Math.round(change*100))+'% '+(change>0?'higher':change<0?'lower':'change')+' than the previous month.']);}
-    if(bs.some(b=>b.ratio>=.8))messages.push(['◷','Budget attention',bs.filter(b=>b.ratio>=.8).length+' of your category limits are at least 80% used.']);
+    if(bs.some(b=>b.ratio>=.8))messages.push(['◷','Budget alerts',bs.filter(b=>b.ratio>=.8).length+' of your category limits are at least 80% used.']);
     if(due.length)messages.push(['↻','Recurring items due',due.length+' scheduled items are due or overdue. Review them before recording payments.']);
     if(!messages.length)messages.push(['✦','Your insights will appear here','Add transactions and monthly budgets to see summaries calculated from your records.']);
     return `<article class="panel panel-pad">${panelHead('Smart insights','Calculated from your records')}${'<div class="insights">'+messages.map(m=>`<div class="insight"><span class="insight-icon" aria-hidden="true">${m[0]}</span><div><strong>${esc(m[1])}</strong><p>${esc(m[2])}</p></div></div>`).join('')+'</div>'}</article>`;
@@ -118,33 +119,32 @@
   function dashboard(){
     const t=C.totals(state.transactions,selectedMonth),prev=C.totals(state.transactions,C.monthShift(selectedMonth,-1));
     const diff=(n,p)=>p===0?'No prior month comparison':(n>=p?'+':'−')+Math.abs(Math.round((n-p)/p*100))+'% vs previous month';
-    return pageHeading('Your financial overview','Track what comes in, what goes out, and where your money goes.',action('view-assistant','✦ Ask Smart AI','primary-button')+action('scan-receipt','▤ Read receipt')+action('export-month','⇩ Export month'))+demoBanner()+
+    return pageHeading('Your financial overview','Income, spending and budgets for '+C.fmtMonth(selectedMonth)+'.',action('view-assistant','✦ Ask Smart AI','primary-button')+action('scan-receipt','▤ Read receipt')+action('export-month','⇩ Export month'))+demoBanner()+
       `<section class="stats-grid" aria-label="Financial summary">${stat('Balance through month',money(t.balance),'All recorded income less expenses','₹','hero-stat')}${stat('Monthly income',money(t.income),diff(t.income,prev.income),'↓')}${stat('Monthly expenses',money(t.expense),diff(t.expense,prev.expense),'↑')}${stat('Monthly net',money(t.net),t.income?'Net / income: '+Math.round(t.net/t.income*100)+'%':'Income not recorded','≈')}</section>
       <div class="dashboard-grid">${chart()}${breakdown()}<article class="panel table-panel">${panelHead('Recent transactions',C.fmtMonth(selectedMonth),action('view-transactions','View all','plain-button'))}${txTable(C.filterTransactions(state.transactions,{month:selectedMonth}).slice(0,5),true)}</article>${budgetOverview()}${insights()}</div>`;
   }
-  const aiPrompts=['How much did I spend?','Predict next month expenses','Am I within budget?','Where can I save money?','Any unusual expenses?','How much to save for my goal?','Compare spending with last month','What bills are due?'];
+  const aiPrompts=['How much did I spend on food last month?', 'Predict next month expenses', 'Am I within budget?', 'Any unusual expenses?'];
   function askAI(q){
     const question=String(q||'').trim().slice(0,500);if(!question)return;
     const result=AI.answer(question,state,selectedMonth);chat=[...chat,{question,...result}].slice(-14);chatDraft='';render();
     const thread=$('#ai-thread');if(thread)thread.scrollTop=thread.scrollHeight;
-    $('#ai-question')?.focus();
+    $('#ai-question')?.focus({preventScroll:true});
   }
   function assistant(){
     const f=AI.forecast(state,selectedMonth),alerts=AI.budgets(state,selectedMonth),flagged=AI.anomalies(state,selectedMonth);
     const atRisk=alerts.filter(b=>b.status!=='on-track'),period=C.fmtMonth(selectedMonth);
     const budgetLabels={over:'Over limit',limit:'Limit reached',near:'Near limit',risk:'Forecast risk','on-track':'Within limit'};
-    return pageHeading('Smart AI','Ask questions, spot spending patterns and plan ahead.',action('ai-clear','Clear chat'))+demoBanner()+
-      '<div class="ai-intro"><div class="ai-orb" aria-hidden="true">✦</div><div><strong>Private spending intelligence</strong><p>Answers use your saved records and transparent statistical models. No API key, external AI provider or data upload required.</p></div><span class="ai-local"><i></i> On-device</span></div>'+
+    return pageHeading('Smart AI','Ask about spending, budgets or goals. Answers use this workspace only.',action('ai-clear','Clear chat'))+demoBanner()+
       '<div class="ai-metrics">'+
-      stat('Next-month estimate',f.available?money(f.estimate):'Not enough data',f.available?C.fmtMonth(f.next)+' · '+f.months+' observed months':'At least 3 completed months needed','≈')+
-      stat('Budget attention',String(atRisk.length),alerts.length?'Of '+alerts.length+' category budgets · '+period:'Set category budgets first','◷')+
-      stat('Review flags',String(flagged.length),period+' · not proof of fraud','◎')+'</div>'+
+      stat('Estimated spending',f.available?money(f.estimate):'Not enough data',f.available?C.fmtMonth(f.next)+' · '+f.months+' observed months':'At least 3 completed months needed','≈')+
+      stat('Budget alerts',String(atRisk.length),alerts.length?'Of '+alerts.length+' category budgets · '+period:'Set category budgets first','◷')+
+      stat('Expenses to review',String(flagged.length),'Outliers and possible duplicates','◎')+'</div>'+
       '<div class="ai-layout"><article class="panel ai-chat">'+
       panelHead('Ask Smart AI','Current context: '+period,'<span class="ai-status">Read-only assistant</span>')+
-      '<div id="ai-thread" class="ai-thread" role="log" aria-live="polite" aria-label="Assistant conversation">'+(chat.length?chat.map(m=>'<div class="ai-message user"><span>You</span><p>'+esc(m.question)+'</p></div><div class="ai-message assistant-msg"><span>✦ Smart AI · '+esc(C.fmtMonth(m.month))+'</span><p>'+esc(m.text)+'</p>'+(m.detail?'<small>'+esc(m.detail)+'</small>':'')+'</div>').join(''):'<div class="ai-welcome"><div class="ai-orb" aria-hidden="true">✦</div><h2>How can I help with your spending?</h2><p>Ask about expenses, balances, budgets, predicted costs or savings goals.</p></div>')+'</div>'+
+      '<div id="ai-thread" class="ai-thread" role="log" aria-live="polite" aria-label="Assistant conversation">'+(chat.length?chat.map(m=>'<div class="ai-message user"><span>You</span><p>'+esc(m.question)+'</p></div><div class="ai-message assistant-msg"><span>✦ Smart AI · '+esc(C.fmtMonth(m.month))+'</span><p>'+esc(m.text)+'</p>'+(m.detail?'<small>'+esc(m.detail)+'</small>':'')+'</div>').join(''):'<div class="ai-welcome"><div class="ai-orb" aria-hidden="true">✦</div><h2>Where did your money go?</h2><p>Choose a question below or type your own.</p></div>')+'</div>'+
       '<div class="ai-prompts">'+aiPrompts.map(q=>action('ai-prompt',q,'ai-chip',q)).join('')+'</div>'+
       '<form id="ai-form" class="ai-composer"><label class="sr-only" for="ai-question">Ask a spending question</label><input id="ai-question" maxlength="500" autocomplete="off" placeholder="e.g. How much did I spend on food last month?" value="'+esc(chatDraft)+'" required><button class="primary-button" type="submit">Ask AI</button></form>'+
-      '<p class="ai-foot">Rule-guided language matching and statistical models, not a general-purpose chatbot. Chat is kept only for this session and cleared when you switch workspaces.</p></article>'+
+      '<p class="ai-foot">Questions are matched locally to supported topics. Chat clears when you reload or switch workspaces.</p></article>'+
       '<div class="ai-side"><article class="panel panel-pad">'+panelHead('Spending forecast','Weighted recent-month average')+(f.available?'<div class="forecast-estimate">'+esc(money(f.estimate,true))+'</div><p class="ai-note">Estimated '+esc(C.fmtMonth(f.next))+' expenses. Historical observed range: '+esc(money(f.low))+' – '+esc(money(f.high))+'. This is not a confidence interval or guaranteed spending.</p><div class="forecast-bars">'+f.series.map(m=>'<div><span>'+esc(C.fmtMonth(m.month))+'</span><div class="forecast-track"><i style="width:'+Math.round(m.amount/Math.max(...f.series.map(x=>x.amount))*100)+'%"></i></div><strong>'+esc(money(m.amount))+'</strong></div>').join('')+'</div>':empty('More history needed','Add expenses for at least 3 completed months. Missing months are not treated as zero.'))+'</article>'+
       '<article class="panel panel-pad">'+panelHead('Budget alerts',period,action('view-budgets','Manage','plain-button'))+(alerts.length?'<div class="ai-alerts">'+alerts.slice(0,6).map(b=>'<div><div class="ai-alert-title"><strong>'+esc(b.category)+'</strong><span class="ai-tag '+(b.status==='over'?'danger':b.status==='risk'||b.status==='near'||b.status==='limit'?'warn':'good')+'">'+budgetLabels[b.status]+'</span></div>'+progress(b.ratio)+'<small>'+esc(money(b.spent))+' / '+esc(money(b.limit))+(b.projected!==null?' · projected '+esc(money(b.projected)):'')+'</small></div>').join('')+'</div>':empty('No category budgets','Create limits to receive proactive alerts.'))+'</article>'+
       '<article class="panel panel-pad">'+panelHead('Unusual spending','Statistical outliers and possible duplicates')+(flagged.length?'<div class="ai-alerts">'+flagged.slice(0,5).map(a=>'<div><div class="ai-alert-title"><strong>'+esc(a.description)+'</strong><span class="ai-tag warn">'+(a.kind==='duplicate'?'Possible duplicate':'Unusual amount')+'</span></div><small>'+esc(a.reason)+'</small>'+action('edit-transaction','Review transaction','plain-button',a.id)+'</div>').join('')+'</div>':empty('No flags right now','At least 4 historical transactions in a category are needed for amount-outlier detection.'))+'</article></div></div>';

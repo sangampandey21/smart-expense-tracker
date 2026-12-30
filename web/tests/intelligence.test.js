@@ -66,3 +66,15 @@ test('assistant conversational corpus maps prompts to correct intents',()=>{
  const prompts={'Predict next month expenses':'forecast','Any unusual expenses?':'unusual','What bills are due?':'recurring','Where does my money go?':'top','kharcha kitna hua':'spending','monthly earnings':'income'};
  for(const [q,intent] of Object.entries(prompts))assert.equal(AI.classify(q),intent,q);
 });
+
+test('unsupported dates and merchant filters never produce whole-month totals',()=>{
+ const s=fixture();
+ for(const q of ['How much did I spend yesterday?', 'What did I spend on Zomato?', 'Expenses in October', 'How much did I spend on food and transport?']){
+  assert.equal(AI.answer(q,s,month,today).intent,'unsupported',q);
+ }
+});
+test('salary and category comparisons exclude unrelated income and expenses',()=>{
+ const s=fixture();s.transactions.push(tx(60,'2026-12-03','Freelance','Client','income'),tx(80,'2026-12-02','Shopping'));
+ assert.match(AI.answer('What was my salary?',s,month,today).text,/₹5,000.00/);
+ assert.match(AI.answer('Compare food spending with last month',s,month,today).text,/₹1,300.00 in Food & dining vs ₹300.00/);
+});
