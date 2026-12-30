@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="description" content="Smart Expense Tracker — a private, local-first personal finance dashboard.">
+  <title>Smart Expense Tracker | Dashboard</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="core.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="#dashboard" aria-label="Smart Expense Tracker dashboard"><span class="brand-mark">₹</span><span><strong>Smart<span class="accent">Spend.</span></strong><small>Expense Tracker</small></span></a>
+    <div class="workspace"><span class="workspace-mark">S</span><div><strong>Personal workspace</strong><small id="workspace-mode">Sample data</small></div></div>
+    <nav aria-label="Main navigation">
+      <button class="nav-item active" data-view="dashboard"><span class="nav-icon" aria-hidden="true">▦</span> Overview</button>
+      <button class="nav-item" data-view="transactions"><span class="nav-icon" aria-hidden="true">⇅</span> Transactions</button>
+      <button class="nav-item" data-view="budgets"><span class="nav-icon" aria-hidden="true">◷</span> Budgets</button>
+      <button class="nav-item" data-view="goals"><span class="nav-icon" aria-hidden="true">◎</span> Savings goals</button>
+      <button class="nav-item" data-view="recurring"><span class="nav-icon" aria-hidden="true">↻</span> Recurring</button>
+      <button class="nav-item" data-view="settings"><span class="nav-icon" aria-hidden="true">⚙</span> Settings &amp; data</button>
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="privacy-note"><span class="privacy-dot"></span><div><strong>Local workspace</strong><p>Your data stays in this browser.</p></div></div>
+      <button class="theme-toggle" id="theme-toggle"><span id="theme-icon" aria-hidden="true">☀</span><span id="theme-label">Light appearance</span></button>
+      <p class="credit">Smart Expense Tracker · Web edition<br>Built by Sangam Kumari</p>
+    </div>
+  </aside>
+  <div class="main-area">
+    <header class="topbar">
+      <div class="topbar-left"><button id="menu-toggle" class="icon-button mobile-only" aria-label="Toggle menu" aria-expanded="false" aria-controls="sidebar">☰</button><span class="breadcrumb">Workspace <span aria-hidden="true">/</span> <strong id="crumb">Overview</strong></span></div>
+      <div class="topbar-right"><label class="sr-only" for="month-select">Reporting month</label><input type="month" id="month-select" aria-label="Reporting month"><button class="primary-button" data-action="add-transaction"><span aria-hidden="true">＋</span><span>Add transaction</span></button></div>
+    </header>
+    <main id="main" tabindex="-1">
+      <div id="view"></div>
+    </main>
+  </div>
+</div>
+<button class="overlay" id="menu-overlay" aria-label="Close menu" hidden></button>
+<dialog id="modal" aria-labelledby="modal-title">
+  <form id="modal-form">
+    <div class="modal-top"><div><h2 id="modal-title">Add transaction</h2><p id="modal-subtitle"></p></div><button type="button" class="icon-button" data-action="close-modal" aria-label="Close dialog">✕</button></div>
+    <div id="modal-fields"></div>
+    <p class="form-error" id="form-error" role="alert"></p>
+    <div class="modal-footer"><button type="button" class="secondary-button" data-action="close-modal">Cancel</button><button type="submit" class="primary-button" id="modal-submit">Save</button></div>
+  </form>
+</dialog>
+<input type="file" id="csv-file" accept=".csv,text/csv" hidden>
+<input type="file" id="backup-file" accept=".json,application/json" hidden>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
